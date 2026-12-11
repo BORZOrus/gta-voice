@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2c2d31">
+<title>Субтитры в ухо</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fira+Sans+Extra+Condensed:wght@700;800&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --c1:#e4e5e8;--c2:#232427;--c3:#fbfbfc;--c7:#2c2d31;--c9:#121315;
+  --accent:#c9a35a;
+  --f-head:"Fira Sans Extra Condensed","Arial Narrow",sans-serif;--f-text:"Onest",system-ui,sans-serif;
+  --bg:var(--c7);--txt:#e6e7ea;--mut:#a9abb0;--head:#d9dade;
+  --face:linear-gradient(180deg,#3b3c41,var(--c7) 62%);--flat:var(--c7);
+  --up:0 .45em .8em -.25em color-mix(in srgb,var(--c9) 85%,transparent),inset 0 .08em .06em color-mix(in srgb,var(--c3) 16%,transparent),inset 0 -.14em .3em color-mix(in srgb,var(--c9) 40%,transparent);
+  --in:inset 0 .25em .45em color-mix(in srgb,var(--c9) 75%,transparent),inset 0 -.1em .14em color-mix(in srgb,var(--c3) 10%,transparent);
+  --well:inset 0 .35em .7em color-mix(in srgb,var(--c9) 60%,transparent),inset 0 -.2em .3em color-mix(in srgb,var(--c3) 6%,transparent);
+  --card:0 16px 36px -18px color-mix(in srgb,var(--c9) 80%,transparent),inset 0 1px 0 color-mix(in srgb,var(--c3) 7%,transparent);
+  --glow:0 0 0 2px color-mix(in srgb,var(--accent) 38%,transparent),0 0 18px color-mix(in srgb,var(--accent) 42%,transparent);
+  --green:#3fbe6e;--amber:#e9b44c;--red:#e0533a;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--txt);font:400 15px/1.5 var(--f-text);overscroll-behavior:none}
+button{font:inherit;color:inherit}
+header{position:fixed;top:0;left:0;right:0;height:54px;padding:0 14px;padding-top:env(safe-area-inset-top);display:flex;align-items:center;gap:10px;background:var(--bg);z-index:10;box-shadow:0 1px 0 color-mix(in srgb,var(--c3) 6%,transparent)}
+header h1{margin:0;font:800 21px/1 var(--f-head);color:var(--head);letter-spacing:.01em;flex:1;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 11px;border-radius:999px;box-shadow:var(--well);font-size:12px;font-weight:600;color:var(--mut);white-space:nowrap}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--mut)}
+.chip.ok i{background:var(--green);box-shadow:0 0 8px var(--green)}
+.chip.wait i{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.chip.err i{background:var(--red);box-shadow:0 0 8px var(--red)}
+.ibtn{width:37px;height:37px;flex:none;border-radius:50%;border:0;background:var(--face);box-shadow:var(--up);display:grid;place-items:center;cursor:pointer;font-size:17px;transition:box-shadow .18s,transform .1s}
+.ibtn:active{transform:translateY(1px);box-shadow:var(--in)}
+main{max-width:720px;margin:0 auto;padding:68px 14px 24px}
+.card{background:var(--face);border-radius:22px;padding:14px;box-shadow:var(--card);margin-bottom:14px}
+.stage{position:relative;border-radius:16px;overflow:hidden;background:#111214;box-shadow:var(--well);aspect-ratio:16/9;touch-action:none}
+.stage video,.stage canvas.ov{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.stage .empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--mut);font-size:14px}
+.hint{color:var(--mut);font-size:13px;margin:10px 2px 0}
+.row{display:flex;gap:10px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 22px;border:0;border-radius:999px;background:var(--face);box-shadow:var(--up);cursor:pointer;font-weight:600;font-size:15px;transition:box-shadow .18s,transform .1s;white-space:nowrap}
+.btn:active{transform:translateY(1px);box-shadow:var(--in)}
+.btn.acc{font-weight:700}
+.btn.acc::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.btn.on{box-shadow:var(--in)}
+.btn.on::before{background:var(--green);box-shadow:0 0 8px var(--green)}
+.btn.wide{flex:1;min-width:0;padding:0 12px}
+.line{min-height:76px;border-radius:16px;box-shadow:var(--well);padding:12px 14px;font-size:17px;line-height:1.4;display:flex;flex-direction:column;justify-content:center;gap:4px}
+.line small{font-size:12px;color:var(--mut)}
+.line.dim{color:var(--mut);font-size:14px}
+.peek{display:block;width:100%;height:auto;border-radius:10px;margin-top:10px;background:#fff;image-rendering:pixelated}
+.label{font:700 16px/1.2 var(--f-head);color:var(--head);letter-spacing:.02em;margin:2px 2px 10px}
+.set{display:flex;flex-direction:column;gap:14px}
+.set .f{display:flex;flex-direction:column;gap:6px}
+.set .f>div:first-child{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}
+.set .f>div:first-child b{color:var(--txt);font-weight:600}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:12px;border-radius:999px;background:var(--flat);box-shadow:var(--well);outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--face);box-shadow:var(--up),0 0 0 2px color-mix(in srgb,var(--accent) 45%,transparent);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;border:0;background:#3b3c41;box-shadow:var(--up);cursor:pointer}
+select{width:100%;min-height:40px;border:0;border-radius:999px;padding:0 14px;background:var(--flat);color:var(--txt);box-shadow:var(--well);font:inherit;outline:none;-webkit-appearance:none;appearance:none}
+.seg{display:flex;padding:4px;gap:4px;border-radius:999px;box-shadow:var(--well)}
+.seg button{flex:1;min-height:34px;padding:0 10px;border:0;border-radius:999px;background:none;color:var(--mut);font-weight:600;cursor:pointer;white-space:nowrap}
+.seg button.on{background:var(--face);box-shadow:var(--up);color:var(--txt)}
+.sheet{position:fixed;inset:54px 0 0 0;background:var(--bg);z-index:9;overflow-y:auto;transform:translateY(-102%);transition:transform .55s cubic-bezier(.2,.8,.2,1);padding:14px}
+.sheet.open{transform:none}
+.sheet .inner{max-width:720px;margin:0 auto}
+.steps{margin:0;padding-left:20px;color:var(--mut);font-size:14px}
+.steps li{margin:4px 0}
+.steps b{color:var(--txt);font-weight:600}
+@media (any-hover:hover){.btn:hover,.ibtn:hover{box-shadow:var(--up),var(--glow)}.btn.on:hover{box-shadow:var(--in),var(--glow)}.seg button:hover{color:var(--txt)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Субтитры в ухо</h1>
+  <span class="chip" id="chip"><i></i><span id="chipText">Выключено</span></span>
+  <button class="ibtn" id="gear" title="Настройки" aria-label="Настройки">⚙</button>
+</header>
+
+<div class="sheet" id="sheet"><div class="inner">
+  <div class="card set">
+    <div class="label">Голос</div>
+    <div class="f"><div><span>Скорость речи</span><b id="rateV"></b></div><input type="range" id="rate" min="0.8" max="1.8" step="0.05"></div>
+    <div class="f"><div><span>Мужской голос</span></div><select id="voiceM"></select></div>
+    <div class="f"><div><span>Женский голос</span></div><select id="voiceF"></select></div>
+    <div class="f"><div><span>Каким голосом читать</span></div>
+      <div class="seg" id="genderMode"><button data-v="m">Мужской</button><button data-v="auto">По звуку</button><button data-v="f">Женский</button></div>
+    </div>
+    <div class="hint" style="margin-top:-4px">«По звуку»: телефон слушает игру и выбирает голос по высоте. Если звук в наушнике стал как в телефонном звонке, верни «Мужской».</div>
+    <div class="row"><button class="btn wide" id="testM">▶ Мужской</button><button class="btn wide" id="testF">▶ Женский</button></div>
+  </div>
+  <div class="card set">
+    <div class="label">Распознавание</div>
+    <div class="f"><div><span>Яркость букв</span><b id="thrV"></b></div><input type="range" id="thr" min="120" max="245" step="1"></div>
+    <canvas class="peek" id="peek"></canvas>
+    <div class="hint" style="margin-top:-4px">Буквы на белой полосе должны быть чёрными и чёткими, без лишних пятен. Пятна: двигай вправо. Буквы рвутся: влево.</div>
+    <div class="f" id="zoomBox" hidden><div><span>Приближение камеры</span><b id="zoomV"></b></div><input type="range" id="zoom"></div>
+    <div class="row"><button class="btn wide" id="resetZone">Сбросить рамку</button></div>
+  </div>
+  <div class="card">
+    <div class="label">Как пользоваться</div>
+    <ol class="steps">
+      <li><b>Наушник</b> подключи к телефону.</li>
+      <li><b>Телефон</b> поставь на держатель так, чтобы низ телевизора был в кадре.</li>
+      <li><b>Рамку</b> обведи пальцем по строке субтитров.</li>
+      <li><b>«Начать»</b>, и играй. Экран телефона не гаснет, пока страница открыта.</li>
+    </ol>
+  </div>
+</div></div>
+
+<main>
+  <div class="card">
+    <div class="stage" id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas class="ov" id="ov"></canvas>
+      <div class="empty" id="empty">Нажми «Начать»: включится камера.<br>Потом обведи пальцем строку субтитров.</div>
+    </div>
+    <div class="hint" id="zoneHint">Рамка: проведи пальцем по картинке от одного угла строки субтитров до другого.</div>
+  </div>
+  <div class="card">
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn acc wide" id="go">Начать</button>
+    </div>
+    <div class="line dim" id="line">Здесь появится последняя озвученная фраза.</div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const LS = 'gtaVoice.v1';
+const defaults = {zone:{x:.08,y:.76,w:.84,h:.17}, thr:190, rate:1.2, voiceM:'', voiceF:'', gender:'m', zoom:null};
+const S = Object.assign({}, defaults, JSON.parse(localStorage.getItem(LS) || '{}'));
+const save = () => localStorage.setItem(LS, JSON.stringify(S));
+
+const video = $('video'), ov = $('ov'), stage = $('stage'), peek = $('peek');
+const work = document.createElement('canvas'), wctx = work.getContext('2d', {willReadFrequently:true});
+let stream = null, track = null, running = false, worker = null, busy = false, timer = null, wakeLock = null;
+let lastSig = null, prevSig = null, lastSpoken = '', lastOcrSig = null, emptyFrames = 0, misses = 0;
+const log = (...a) => console.log('[gta]', ...a);
+
+/* ---------- статус ---------- */
+function status(kind, text){ const c = $('chip'); c.className = 'chip ' + kind; $('chipText').textContent = text; }
+
+/* ---------- голос ---------- */
+let voices = [];
+function loadVoices(){
+  voices = speechSynthesis.getVoices().filter(v => /^ru/i.test(v.lang));
+  for (const [sel, key] of [[$('voiceM'),'voiceM'],[$('voiceF'),'voiceF']]){
+    sel.innerHTML = '';
+    if (!voices.length){ const o = document.createElement('option'); o.textContent = 'Русский голос телефона'; o.value=''; sel.append(o); continue; }
+    voices.forEach(v => { const o = document.createElement('option'); o.value = v.name; o.textContent = v.name.replace(/^Google\s*/,'').replace(/ru-ru-x-/i,'голос ') ; sel.append(o); });
+    if (!S[key] || !voices.some(v => v.name === S[key])){
+      const guess = key === 'voiceM' ? voices.find(v => /male|муж|dmitr|pavel|yuri|ruc|rud|rue|maxim/i.test(v.name) && !/female/i.test(v.name)) : voices.find(v => /female|жен|irina|milena|ekat|rua|rub|ruf/i.test(v.name));
+      S[key] = (guess || voices[key === 'voiceM' ? Math.min(1, voices.length-1) : 0]).name;
+    }
+    sel.value = S[key];
+  }
+}
+speechSynthesis.onvoiceschanged = loadVoices;
+
+let speaking = false, pending = null, speakStarted = 0;
+function utter(text, g){
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ru-RU'; u.rate = S.rate;
+  const name = g === 'f' ? S.voiceF : S.voiceM;
+  const v = voices.find(v => v.name === name);
+  if (v) u.voice = v;
+  if (S.voiceM === S.voiceF || !v) u.pitch = g === 'f' ? 1.35 : 0.8;
+  return u;
+}
+function speak(text, g){
+  if (speaking){ pending = {text, g}; return; }   // ждёт только самая свежая фраза
+  speaking = true; speakStarted = performance.now();
+  const u = utter(text, g);
+  u.onend = u.onerror = () => { speaking = false; if (pending){ const p = pending; pending = null; speak(p.text, p.g); } };
+  speechSynthesis.speak(u);
+  window.__spoken && window.__spoken.push({t: performance.now(), text, g});
+}
+setInterval(() => { // страховка: на некоторых телефонах onend не приходит
+  if (speaking && !speechSynthesis.speaking && performance.now() - speakStarted > 600){ speaking = false; if (pending){ const p = pending; pending = null; speak(p.text, p.g); } }
+}, 250);
+
+/* ---------- высота голоса по микрофону ---------- */
+let audioCtx = null, analyser = null, micStream = null, f0s = [];
+async function startPitch(){
+  if (analyser || S.gender !== 'auto') return;
+  try{
+    micStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:true}});
+    audioCtx = new AudioContext();
+    const src = audioCtx.createMediaStreamSource(micStream);
+    analyser = audioCtx.createAnalyser(); analyser.fftSize = 2048; src.connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    const tick = () => {
+      if (!analyser) return;
+      analyser.getFloatTimeDomainData(buf);
+      const f = pitch(buf, audioCtx.sampleRate);
+      if (f) f0s.push({t: performance.now(), f});
+      const cut = performance.now() - 2500; while (f0s.length && f0s[0].t < cut) f0s.shift();
+      setTimeout(tick, 40);
+    };
+    tick();
+  }catch(e){ log('mic', e); S.gender = 'm'; save(); paintSeg(); }
+}
+function stopPitch(){ if (micStream) micStream.getTracks().forEach(t => t.stop()); micStream = null; analyser = null; if (audioCtx) audioCtx.close(); audioCtx = null; f0s = []; }
+function pitch(b, sr){
+  let rms = 0; for (const x of b) rms += x*x; rms = Math.sqrt(rms / b.length); if (rms < 0.015) return 0;
+  const minL = Math.floor(sr/400), maxL = Math.floor(sr/75); let best = 0, bestL = 0;
+  for (let l = minL; l <= maxL; l++){ let s = 0; for (let i = 0; i < b.length - l; i += 2) s += b[i]*b[i+l]; if (s > best){ best = s; bestL = l; } }
+  let e = 0; for (let i = 0; i < b.length - bestL; i += 2) e += b[i]*b[i];
+  return e && best / e > 0.55 ? sr / bestL : 0;
+}
+function genderNow(){
+  if (S.gender !== 'auto') return S.gender;
+  if (f0s.length < 6) return 'm';
+  const s = f0s.map(o => o.f).sort((a,b) => a-b); const med = s[s.length >> 1];
+  return med >= 170 ? 'f' : 'm';
+}
+
+/* ---------- камера ---------- */
+async function startCamera(){
+  stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}, audio:false});
+  track = stream.getVideoTracks()[0];
+  video.srcObject = stream; await video.play();
+  $('empty').hidden = true;
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  if (caps.zoom){
+    const z = $('zoom'); z.min = caps.zoom.min; z.max = caps.zoom.max; z.step = caps.zoom.step || 0.1;
+    z.value = S.zoom ?? caps.zoom.min; $('zoomBox').hidden = false; applyZoom();
+  }
+  drawOverlay();
+}
+function applyZoom(){ if (!track) return; const v = +$('zoom').value; $('zoomV').textContent = '×' + v.toFixed(1); S.zoom = v; save(); track.applyConstraints({advanced:[{zoom:v}]}).catch(()=>{}); }
+
+/* ---------- рамка ---------- */
+function videoRect(){ // где картинка внутри элемента (object-fit:contain)
+  const W = stage.clientWidth, H = stage.clientHeight, vw = video.videoWidth || 16, vh = video.videoHeight || 9;
+  const k = Math.min(W/vw, H/vh), w = vw*k, h = vh*k; return {x:(W-w)/2, y:(H-h)/2, w, h};
+}
+function drawOverlay(){
+  const W = stage.clientWidth, H = stage.clientHeight, dpr = devicePixelRatio || 1;
+  ov.width = W*dpr; ov.height = H*dpr; const c = ov.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
+  if (!stream) return;
+  const r = videoRect(), z = S.zone; const x = r.x + z.x*r.w, y = r.y + z.y*r.h, w = z.w*r.w, h = z.h*r.h;
+  c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(0,0,W,y); c.fillRect(0,y+h,W,H-y-h); c.fillRect(0,y,x,h); c.fillRect(x+w,y,W-x-w,h);
+  c.strokeStyle = '#c9a35a'; c.lineWidth = 2; c.shadowColor = '#c9a35a'; c.shadowBlur = 8; c.strokeRect(x,y,w,h);
+}
+let drag = null;
+stage.addEventListener('pointerdown', e => { if (!stream) return; stage.setPointerCapture(e.pointerId); const b = stage.getBoundingClientRect(); drag = {x:e.clientX-b.left, y:e.clientY-b.top}; });
+stage.addEventListener('pointermove', e => {
+  if (!drag) return; const b = stage.getBoundingClientRect(), r = videoRect();
+  const x2 = e.clientX-b.left, y2 = e.clientY-b.top;
+  const nx = v => Math.min(1, Math.max(0, (v - r.x)/r.w)), ny = v => Math.min(1, Math.max(0, (v - r.y)/r.h));
+  const a = nx(Math.min(drag.x,x2)), c = nx(Math.max(drag.x,x2)), t = ny(Math.min(drag.y,y2)), d = ny(Math.max(drag.y,y2));
+  if (c - a > .05 && d - t > .02){ S.zone = {x:a, y:t, w:c-a, h:d-t}; drawOverlay(); }
+});
+stage.addEventListener('pointerup', () => { if (drag){ drag = null; save(); lastOcrSig = null; } });
+addEventListener('resize', drawOverlay);
+
+/* ---------- кадр → чёрно-белая строка ---------- */
+function grab(){
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return null;
+  const z = S.zone, sx = z.x*vw, sy = z.y*vh, sw = z.w*vw, sh = z.h*vh;
+  const scale = Math.min(1.6, 1100 / sw), W = Math.round(sw*scale), H = Math.round(sh*scale);
+  work.width = W; work.height = H; wctx.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
+  const img = wctx.getImageData(0,0,W,H), d = img.data, thr = S.thr, N = W*H; let on = 0;
+  const gw = 160, gh = 16, cells = new Float32Array(gw*gh);
+  // белые буквы: яркие и без цвета; рядом должна быть тёмная обводка, тень или подложка (так отсекаем белое небо и стены)
+  const bright = new Uint8Array(N), dark = new Uint8Array(N), tmp = new Uint8Array(N), R = 4;
+  for (let k = 0, i = 0; k < N; k++, i += 4){
+    const r0 = d[i], g0 = d[i+1], b0 = d[i+2], L = .299*r0 + .587*g0 + .114*b0;
+    bright[k] = L >= thr && Math.max(r0,g0,b0) - Math.min(r0,g0,b0) < 70 ? 1 : 0;
+    dark[k] = L < thr - 60 ? 1 : 0;
+  }
+  for (let y = 0; y < H; y++){ let c = 0; const o = y*W; // окно по горизонтали
+    for (let x = -R; x < W; x++){ if (x+R < W) c += dark[o+x+R]; if (x-R-1 >= 0) c -= dark[o+x-R-1]; if (x >= 0) tmp[o+x] = c > 0 ? 1 : 0; } }
+  for (let x = 0; x < W; x++){ let c = 0; // и по вертикали
+    for (let y = -R; y < H; y++){ if (y+R < H) c += tmp[(y+R)*W+x]; if (y-R-1 >= 0) c -= tmp[(y-R-1)*W+x]; if (y >= 0) dark[y*W+x] = c > 0 ? 1 : 0; } }
+  for (let k = 0, i = 0; k < N; k++, i += 4){
+    const t = bright[k] && dark[k]; d[i] = d[i+1] = d[i+2] = t ? 0 : 255;
+    if (t){ on++; const y = (k / W) | 0, x = k - y*W; cells[Math.floor(y*gh/H)*gw + Math.floor(x*gw/W)]++; }
+  }
+  wctx.putImageData(img,0,0);
+  const per = (W*H)/(gw*gh); const sig = new Float32Array(gw*gh); for (let k = 0; k < sig.length; k++) sig[k] = Math.min(1, cells[k]/per);
+  return {canvas: work, ratio: on/(W*H), sig};
+}
+const diff = (a,b) => { if (!a || !b) return 1; let n = 0, s = 0; for (let i = 0; i < a.length; i++){ n += Math.abs(a[i]-b[i]); s += a[i]+b[i]; } return s ? n / s : 0; }; // 0: та же строка, 1: другая
+
+/* ---------- текст ---------- */
+function clean(t){
+  t = t.replace(/[\r\n]+/g,' ').replace(/[|_~^`<>\[\]{}\\/@#$%&*=+]/g,' ').replace(/\s+/g,' ').trim();
+  t = t.replace(/^[^А-Яа-яЁёA-Za-z0-9«"(]+/,'').replace(/^([A-ZА-ЯЁ][A-Za-zА-Яа-яЁё.'-]{1,20}(?:\s[A-ZА-ЯЁ][A-Za-zА-Яа-яЁё.'-]{1,20})?):\s*/,''); // имя говорящего не читаем
+  const letters = (t.match(/[A-Za-zА-Яа-яЁё]/g)||[]).length, cyr = (t.match(/[А-Яа-яЁё]/g)||[]).length;
+  t = t.split(' ').filter(w => w.length > 1 || /[аиоыкусявАИОВКУСЯ0-9-]/.test(w)).join(' '); // одиночный мусор между строками
+  t = t.replace(/\.\s+(?=[а-яё])/g, ', ').replace(/;/g, ',');   // OCR путает запятую с точкой
+  if (t.length < 3 || letters < 3 || cyr/letters < .6) return '';
+  return t;
+}
+const norm = s => s.toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,'');
+function similar(a,b){
+  a = norm(a); b = norm(b); if (!a || !b) return 0; if (a === b) return 1;
+  const m = a.length, n = b.length; if (Math.abs(m-n) > Math.max(m,n)*.5) return 0;
+  let p = Array.from({length:n+1},(_,j)=>j);
+  for (let i = 1; i <= m; i++){ const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j]+1, c[j-1]+1, p[j-1] + (a[i-1] === b[j-1] ? 0 : 1)); p = c; }
+  return 1 - p[n]/Math.max(m,n);
+}
+
+/* ---------- основной цикл ---------- */
+async function loop(){
+  if (!running) return;
+  try{
+    const f = grab();
+    if (f){
+      if ($('sheet').classList.contains('open')){ peek.width = f.canvas.width; peek.height = f.canvas.height; peek.getContext('2d').drawImage(f.canvas,0,0); }
+      if (f.ratio < .003){ if (!emptyFrames) emptyFrames = performance.now(); if (performance.now() - emptyFrames > 250){ lastOcrSig = null; } }
+      else {
+        emptyFrames = 0;
+        const stable = diff(f.sig, prevSig) < .2, changed = diff(f.sig, lastOcrSig) > .35;
+        if (window.__dbg) log('f', f.ratio.toFixed(4), diff(f.sig, prevSig).toFixed(3), diff(f.sig, lastOcrSig).toFixed(3), busy);
+        if (stable && changed && !busy){
+          busy = true; lastOcrSig = f.sig; const t0 = performance.now();
+          const g = genderNow();
+          const {data} = await worker.recognize(f.canvas);
+          const text = clean(data.text || '');
+          log('ocr', Math.round(performance.now()-t0)+'ms', Math.round(data.confidence), JSON.stringify(text));
+          if (!text || data.confidence < 45){ if (++misses >= 3 && !speaking){ $('line').className = 'line dim'; $('line').textContent = 'Субтитры читаются плохо. Включи в настройках игры фон под субтитрами или поправь «Яркость букв» в ⚙.'; } }
+          else misses = 0;
+          if (text && data.confidence >= 45 && similar(text, lastSpoken) < .75){
+            lastSpoken = text; speak(text, g);
+            $('line').className = 'line'; $('line').innerHTML = ''; $('line').append(text);
+            const s = document.createElement('small'); s.textContent = (g === 'f' ? 'женский голос' : 'мужской голос') + ' · ' + Math.round(performance.now()-t0) + ' мс на чтение'; $('line').append(s);
+          }
+          busy = false;
+        }
+      }
+      prevSig = f.sig;
+    }
+  }catch(e){ log('loop', e); busy = false; }
+  timer = setTimeout(loop, 200);
+}
+
+async function start(){
+  $('go').disabled = true; status('wait', 'Запускаю…');
+  try{
+    speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); loadVoices(); // разблокировать голос нажатием
+    if (!stream) await startCamera();
+    if (!worker){
+      status('wait', 'Гружу распознавание…');
+      worker = await Tesseract.createWorker('rus', 1);
+      await worker.setParameters({tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK, preserve_interword_spaces: '1'});
+    }
+    await startPitch();
+    try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){}
+    running = true; lastOcrSig = null; $('go').textContent = 'Остановить'; $('go').classList.add('on'); status('ok', 'Слушаю экран');
+    loop();
+  }catch(e){
+    log('start', e); status('err', 'Нет доступа к камере');
+    $('empty').hidden = false; $('empty').textContent = 'Разреши доступ к камере: значок замка слева от адреса → Разрешения → Камера.';
+  }
+  $('go').disabled = false;
+}
+function stop(){
+  running = false; clearTimeout(timer); speechSynthesis.cancel(); speaking = false; pending = null; stopPitch();
+  if (wakeLock){ wakeLock.release().catch(()=>{}); wakeLock = null; }
+  $('go').textContent = 'Начать'; $('go').classList.remove('on'); status('', 'Пауза');
+}
+$('go').onclick = () => running ? stop() : start();
+document.addEventListener('visibilitychange', async () => { if (running && document.visibilityState === 'visible'){ try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){} } });
+
+/* ---------- настройки ---------- */
+$('gear').onclick = () => { const s = $('sheet'), open = !s.classList.contains('open'); s.classList.toggle('open', open); if (open && !voices.length) loadVoices(); };
+const bindRange = (id, key, fmt) => { const el = $(id); el.value = S[key]; const show = () => $(id+'V').textContent = fmt(+el.value); show(); el.oninput = () => { S[key] = +el.value; show(); save(); if (key === 'thr') lastOcrSig = null; }; };
+bindRange('rate','rate', v => '×' + v.toFixed(2));
+bindRange('thr','thr', v => String(v));
+$('zoom').oninput = applyZoom;
+$('voiceM').onchange = e => { S.voiceM = e.target.value; save(); };
+$('voiceF').onchange = e => { S.voiceF = e.target.value; save(); };
+function paintSeg(){ [...$('genderMode').children].forEach(b => b.classList.toggle('on', b.dataset.v === S.gender)); }
+$('genderMode').onclick = e => { const v = e.target.dataset?.v; if (!v) return; S.gender = v; save(); paintSeg(); if (running){ v === 'auto' ? startPitch() : stopPitch(); } };
+paintSeg();
+$('testM').onclick = () => { loadVoices(); speechSynthesis.cancel(); speechSynthesis.speak(utter('Так звучит мужской голос.', 'm')); };
+$('testF').onclick = () => { loadVoices(); speechSynthesis.cancel(); speechSynthesis.speak(utter('Так звучит женский голос.', 'f')); };
+$('resetZone').onclick = () => { S.zone = Object.assign({}, defaults.zone); save(); drawOverlay(); lastOcrSig = null; };
+loadVoices();
+window.__gta = {S, stop, start};
+})();
+</script>
+</body>
+</html>
