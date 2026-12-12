@@ -54,6 +54,16 @@ main{max-width:720px;margin:0 auto;padding:68px 14px 24px}
 .line small{font-size:12px;color:var(--mut)}
 .line.dim{color:var(--mut);font-size:14px}
 .peek{display:block;width:100%;height:auto;border-radius:10px;margin-top:10px;background:#fff;image-rendering:pixelated}
+.quick{display:flex;gap:8px;align-items:center;margin-top:10px}
+.quick .seg{flex:1;min-width:0}
+.quick .seg button{padding:0 6px;min-width:0}
+.qb{width:38px;height:38px;flex:none;border-radius:50%;border:0;background:var(--face);box-shadow:var(--up);display:grid;place-items:center;cursor:pointer;font-size:18px;font-weight:700;transition:box-shadow .18s,transform .1s}
+.qb:active{transform:translateY(1px);box-shadow:var(--in)}
+.qv{min-width:40px;text-align:center;font-size:13px;font-weight:600;color:var(--txt)}
+.qthr{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:13px;color:var(--mut);white-space:nowrap}
+.seen{display:block;width:100%;height:52px;object-fit:contain;border-radius:10px;margin-top:10px;background:#111214;box-shadow:var(--well)}
+.seencap{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin:6px 2px 0}
+@media (any-hover:hover){.qb:hover{box-shadow:var(--up),var(--glow)}}
 .label{font:700 16px/1.2 var(--f-head);color:var(--head);letter-spacing:.02em;margin:2px 2px 10px}
 .set{display:flex;flex-direction:column;gap:14px}
 .set .f{display:flex;flex-direction:column;gap:6px}
@@ -123,6 +133,13 @@ select{width:100%;min-height:40px;border:0;border-radius:999px;padding:0 14px;ba
       <div class="empty" id="empty">Нажми «Начать»: включится камера.<br>Потом обведи пальцем строку субтитров.</div>
     </div>
     <div class="hint" id="zoneHint">Рамка: проведи пальцем по картинке от одного угла строки субтитров до другого.</div>
+    <canvas class="seen" id="seen" width="720" height="52"></canvas>
+    <div class="seencap"><span>Так камера видит строку</span><span id="seenMs"></span></div>
+    <div class="quick">
+      <div class="seg" id="rd"><button data-r="ai" title="Читает нейросеть">ИИ</button><button data-r="phone">Телефон</button></div>
+      <button class="qb" id="slower" aria-label="Медленнее">−</button><span class="qv" id="qRate"></span><button class="qb" id="faster" aria-label="Быстрее">+</button>
+    </div>
+    <div class="qthr" id="qThrBox"><span>Яркость букв</span><input type="range" id="qThr" min="120" max="245" step="1"><b id="qThrV"></b></div>
   </div>
   <div class="card">
     <div class="row" style="margin-bottom:12px">
@@ -138,7 +155,7 @@ select{width:100%;min-height:40px;border:0;border-radius:999px;padding:0 14px;ba
 'use strict';
 const $ = id => document.getElementById(id);
 const LS = 'gtaVoice.v1';
-const defaults = {zone:{x:.08,y:.76,w:.84,h:.17}, thr:190, rate:1.2, voiceM:'', voiceF:'', gender:'m', zoom:null, engine:'ya', yaVoice:'filipp', pass:''};
+const defaults = {zone:{x:.08,y:.76,w:.84,h:.17}, thr:190, rate:1.2, voiceM:'', voiceF:'', gender:'m', zoom:null, engine:'ya', yaVoice:'filipp', pass:'', reader:'ai'};
 const S = Object.assign({}, defaults, JSON.parse(localStorage.getItem(LS) || '{}'));
 const save = () => localStorage.setItem(LS, JSON.stringify(S));
 
@@ -372,12 +389,63 @@ function newPart(text){
   return (r.match(/[А-Яа-яЁё]/g) || []).length >= 3 ? r : '';
 }
 
+/* ---------- чтение нейросетью: цветной кусок кадра уходит посреднику, обратно текст ---------- */
+const OCR = 'https://japulvis.com/t/gta-voice/ocr';
+const aic = document.createElement('canvas'), actx = aic.getContext('2d', {willReadFrequently:true});
+let aiFails = 0, lastAiSig = null, lastAiAt = 0, aiEmptySince = 0;
+function grabColor(){
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return null;
+  const z = S.zone, sx = z.x*vw, sy = z.y*vh, sw = z.w*vw, sh = z.h*vh;
+  const k = Math.min(1, 720 / sw), W = Math.max(1, Math.round(sw*k)), H = Math.max(1, Math.round(sh*k));
+  aic.width = W; aic.height = H; actx.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
+  const gw = 48, gh = 6, d = actx.getImageData(0,0,W,H).data, sig = new Float32Array(gw*gh), cnt = new Float32Array(gw*gh);
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2){ const i = (y*W + x)*4, c = Math.floor(y*gh/H)*gw + Math.floor(x*gw/W); sig[c] += (.299*d[i] + .587*d[i+1] + .114*d[i+2]) / 255; cnt[c]++; }
+  for (let c = 0; c < sig.length; c++) sig[c] /= cnt[c] || 1;
+  return {canvas: aic, sig};
+}
+const rdiff = (a,b) => { if (!a || !b) return 1; let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i]-b[i]); return s / a.length; };
+function showSeen(src){ const c = $('seen'), x = c.getContext('2d'); c.width = 720; c.height = 52; x.fillStyle = '#111214'; x.fillRect(0,0,720,52);
+  const k = Math.min(720/src.width, 52/src.height), w = src.width*k, h = src.height*k; x.drawImage(src, (720-w)/2, (52-h)/2, w, h); }
+function cleanAi(t){
+  t = String(t || '').replace(/[\r\n]+/g,' ').replace(/^["«„]+|["»“]+$/g,'').replace(/\s+/g,' ').trim();
+  t = t.replace(/^([A-ZА-ЯЁ][A-Za-zА-Яа-яЁё.'-]{1,20}(?:\s[A-ZА-ЯЁ][A-Za-zА-Яа-яЁё.'-]{1,20})?):\s*/,'');
+  return (t.match(/[А-Яа-яЁё]/g) || []).length >= 3 ? t : '';
+}
+async function aiStep(){
+  const c = grabColor(); if (!c) return;
+  showSeen(c.canvas);
+  if (busy || rdiff(c.sig, lastAiSig) < .025 || performance.now() - lastAiAt < 650) return;
+  busy = true; lastAiSig = c.sig; lastAiAt = performance.now();
+  const t0 = performance.now(), ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 4500);
+  try{
+    const r = await fetch(OCR, {method:'POST', signal: ctl.signal, headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({image: c.canvas.toDataURL('image/jpeg', .72), pass: S.pass || ''})});
+    if (r.status === 401){ aiFails = 3; status('err', 'Неверный пароль: читает телефон'); throw new Error('pass'); }
+    if (!r.ok) throw new Error('http ' + r.status);
+    const text = cleanAi((await r.json()).text); aiFails = 0;
+    const ms = Math.round(performance.now() - t0); $('seenMs').textContent = 'прочитано за ' + ms + ' мс';
+    log('ai', ms + 'ms', JSON.stringify(text));
+    if (!text){ if (!aiEmptySince) aiEmptySince = performance.now(); if (performance.now() - aiEmptySince > 1500) heard = []; }
+    else {
+      aiEmptySince = 0;
+      const fresh = newPart(text);
+      if (fresh){ lastSpoken = text; speak(fresh, 'm'); $('line').className = 'line'; $('line').textContent = text; }
+    }
+  }catch(e){
+    log('ai err', e.message);
+    if (e.message !== 'pass' && ++aiFails >= 3) status('err', 'Нейросеть молчит: читает телефон');
+  }finally{ clearTimeout(to); busy = false; }
+}
+
 /* ---------- основной цикл ---------- */
 async function loop(){
   if (!running) return;
   try{
+    if (S.reader === 'ai' && aiFails < 3){ await aiStep(); timer = setTimeout(loop, 150); return; }
+    if (!worker){ timer = setTimeout(loop, 300); return; }   // телефонная читалка ещё грузится
     const f = grab();
     if (f){
+      showSeen(f.canvas);
       if ($('sheet').classList.contains('open')){ peek.width = f.canvas.width; peek.height = f.canvas.height; peek.getContext('2d').drawImage(f.canvas,0,0); }
       if (f.ratio < .003){ if (!emptyFrames) emptyFrames = performance.now(); if (performance.now() - emptyFrames > 250){ lastOcrSig = null; } if (performance.now() - emptyFrames > 1500) heard = []; }
       else {
@@ -413,10 +481,14 @@ async function start(){
     speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); loadVoices(); // разблокировать голос нажатием
     player.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='; player.play().catch(()=>{}); yaFails = 0;
     if (!stream) await startCamera();
-    if (!worker){
-      status('wait', 'Гружу распознавание…');
-      worker = await Tesseract.createWorker('rus', 1);
-      await worker.setParameters({tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK, preserve_interword_spaces: '1'});
+    aiFails = 0; lastAiSig = null;
+    if (!worker && !window.__wload){
+      window.__wload = (async () => {
+        const w = await Tesseract.createWorker('rus', 1);
+        await w.setParameters({tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK, preserve_interword_spaces: '1'});
+        worker = w;
+      })().catch(e => log('tess', e));
+      if (S.reader !== 'ai'){ status('wait', 'Гружу распознавание…'); await window.__wload; }
     }
     try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){}
     running = true; lastOcrSig = null; $('go').textContent = 'Остановить'; $('go').classList.add('on'); status('ok', 'Слушаю экран');
@@ -452,6 +524,18 @@ $('eng').onclick = e => { const b = e.target.closest('button'); if (!b) return; 
 $('yaVoice').value = S.yaVoice; $('yaVoice').onchange = e => { S.yaVoice = e.target.value; save(); };
 $('pass').value = S.pass; $('pass').oninput = e => { S.pass = e.target.value.trim(); yaFails = 0; save(); showEngine(); };
 showEngine();
+function paintQuick(){
+  document.querySelectorAll('#rd button').forEach(b => b.classList.toggle('on', b.dataset.r === S.reader));
+  $('qRate').textContent = '×' + (+S.rate).toFixed(2); $('rate').value = S.rate; $('rateV').textContent = '×' + (+S.rate).toFixed(2);
+  $('qThrBox').hidden = S.reader === 'ai'; $('qThr').value = S.thr; $('qThrV').textContent = S.thr; $('thr').value = S.thr; $('thrV').textContent = S.thr;
+}
+$('rd').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.reader = b.dataset.r; aiFails = 0; lastAiSig = null; lastOcrSig = null; heard = []; save(); paintQuick();
+  if (S.reader === 'phone' && running && !worker) status('wait', 'Гружу распознавание…'); };
+const stepRate = d => { S.rate = Math.round(Math.min(1.8, Math.max(.8, +S.rate + d)) * 20) / 20; save(); paintQuick(); };
+$('slower').onclick = () => stepRate(-.1); $('faster').onclick = () => stepRate(.1);
+$('qThr').oninput = e => { S.thr = +e.target.value; lastOcrSig = null; save(); paintQuick(); };
+$('rate').addEventListener('input', paintQuick); $('thr').addEventListener('input', paintQuick);
+paintQuick();
 $('testM').onclick = () => { loadVoices(); speechSynthesis.cancel(); player.pause(); speaking = false; pending = null; yaFails = 0; speak('Так звучит голос, которым я буду читать субтитры.', 'm'); };
 $('resetZone').onclick = () => { S.zone = Object.assign({}, defaults.zone); save(); drawOverlay(); lastOcrSig = null; };
 loadVoices();
