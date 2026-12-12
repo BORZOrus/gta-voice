@@ -86,13 +86,8 @@ select{width:100%;min-height:40px;border:0;border-radius:999px;padding:0 14px;ba
   <div class="card set">
     <div class="label">Голос</div>
     <div class="f"><div><span>Скорость речи</span><b id="rateV"></b></div><input type="range" id="rate" min="0.8" max="1.8" step="0.05"></div>
-    <div class="f"><div><span>Мужской голос</span></div><select id="voiceM"></select></div>
-    <div class="f"><div><span>Женский голос</span></div><select id="voiceF"></select></div>
-    <div class="f"><div><span>Каким голосом читать</span></div>
-      <div class="seg" id="genderMode"><button data-v="m">Мужской</button><button data-v="auto">По звуку</button><button data-v="f">Женский</button></div>
-    </div>
-    <div class="hint" style="margin-top:-4px">«По звуку»: телефон слушает игру и выбирает голос по высоте. Если звук в наушнике стал как в телефонном звонке, верни «Мужской».</div>
-    <div class="row"><button class="btn wide" id="testM">▶ Мужской</button><button class="btn wide" id="testF">▶ Женский</button></div>
+    <div class="f"><div><span>Голос</span></div><select id="voiceM"></select></div>
+    <div class="row"><button class="btn wide" id="testM">▶ Послушать голос</button></div>
   </div>
   <div class="card set">
     <div class="label">Распознавание</div>
@@ -153,7 +148,7 @@ function status(kind, text){ const c = $('chip'); c.className = 'chip ' + kind; 
 let voices = [];
 function loadVoices(){
   voices = speechSynthesis.getVoices().filter(v => /^ru/i.test(v.lang));
-  for (const [sel, key] of [[$('voiceM'),'voiceM'],[$('voiceF'),'voiceF']]){
+  for (const [sel, key] of [[$('voiceM'),'voiceM']]){
     sel.innerHTML = '';
     if (!voices.length){ const o = document.createElement('option'); o.textContent = 'Русский голос телефона'; o.value=''; sel.append(o); continue; }
     voices.forEach(v => { const o = document.createElement('option'); o.value = v.name; o.textContent = v.name.replace(/^Google\s*/,'').replace(/ru-ru-x-/i,'голос ') ; sel.append(o); });
@@ -170,10 +165,9 @@ let speaking = false, pending = null, speakStarted = 0;
 function utter(text, g){
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'ru-RU'; u.rate = S.rate;
-  const name = g === 'f' ? S.voiceF : S.voiceM;
+  const name = S.voiceM;
   const v = voices.find(v => v.name === name);
   if (v) u.voice = v;
-  if (S.voiceM === S.voiceF || !v) u.pitch = g === 'f' ? 1.35 : 0.8;
   return u;
 }
 function speak(text, g){
@@ -323,6 +317,24 @@ function similar(a,b){
   return 1 - p[n]/Math.max(m,n);
 }
 
+/* что из строки ещё не звучало: субтитры YouTube и игр «доезжают» снизу, старая строка остаётся на экране */
+let heard = [];   // последние прочитанные слова
+const wnorm = w => w.toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,'');
+const wsame = (a,b) => a === b || (a.length > 3 && b.length > 3 && similar(a,b) >= .7);
+function newPart(text){
+  const W = text.split(/\s+/).filter(Boolean), N = W.map(wnorm);
+  if (heard.length && similar(text, heard.join(' ')) >= .8) return '';
+  let best = 0;   // сколько первых слов новой строки уже прозвучало в конце прошлых
+  for (let k = Math.min(N.length, heard.length); k >= 2; k--){
+    let ok = 0; for (let i = 0; i < k; i++) if (wsame(N[i], heard[heard.length-k+i])) ok++;
+    if (ok >= k*0.8){ best = k; break; }
+  }
+  const rest = W.slice(best);
+  heard = heard.concat(N.slice(best)).slice(-40);
+  const r = rest.join(' ').replace(/^[,.;:!?-]+\s*/,'');
+  return (r.match(/[А-Яа-яЁё]/g) || []).length >= 3 ? r : '';
+}
+
 /* ---------- основной цикл ---------- */
 async function loop(){
   if (!running) return;
@@ -330,23 +342,24 @@ async function loop(){
     const f = grab();
     if (f){
       if ($('sheet').classList.contains('open')){ peek.width = f.canvas.width; peek.height = f.canvas.height; peek.getContext('2d').drawImage(f.canvas,0,0); }
-      if (f.ratio < .003){ if (!emptyFrames) emptyFrames = performance.now(); if (performance.now() - emptyFrames > 250){ lastOcrSig = null; } }
+      if (f.ratio < .003){ if (!emptyFrames) emptyFrames = performance.now(); if (performance.now() - emptyFrames > 250){ lastOcrSig = null; } if (performance.now() - emptyFrames > 1500) heard = []; }
       else {
         emptyFrames = 0;
         const stable = diff(f.sig, prevSig) < .2, changed = diff(f.sig, lastOcrSig) > .35;
         if (window.__dbg) log('f', f.ratio.toFixed(4), diff(f.sig, prevSig).toFixed(3), diff(f.sig, lastOcrSig).toFixed(3), busy);
         if (stable && changed && !busy){
           busy = true; lastOcrSig = f.sig; const t0 = performance.now();
-          const g = genderNow();
+          const g = 'm';
           const {data} = await worker.recognize(f.canvas);
           const text = clean(data.text || '');
           log('ocr', Math.round(performance.now()-t0)+'ms', Math.round(data.confidence), JSON.stringify(text));
           if (!text || data.confidence < 45){ if (++misses >= 3 && !speaking){ $('line').className = 'line dim'; $('line').textContent = 'Субтитры читаются плохо. Включи в настройках игры фон под субтитрами или поправь «Яркость букв» в ⚙.'; } }
           else misses = 0;
-          if (text && data.confidence >= 45 && similar(text, lastSpoken) < .75){
-            lastSpoken = text; speak(text, g);
+          const fresh = text && data.confidence >= 45 ? newPart(text) : '';
+          if (fresh){
+            lastSpoken = text; speak(fresh, g);
             $('line').className = 'line'; $('line').innerHTML = ''; $('line').append(text);
-            const s = document.createElement('small'); s.textContent = (g === 'f' ? 'женский голос' : 'мужской голос') + ' · ' + Math.round(performance.now()-t0) + ' мс на чтение'; $('line').append(s);
+            const s = document.createElement('small'); s.textContent = Math.round(performance.now()-t0) + ' мс на чтение'; $('line').append(s);
           }
           busy = false;
         }
@@ -367,7 +380,6 @@ async function start(){
       worker = await Tesseract.createWorker('rus', 1);
       await worker.setParameters({tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK, preserve_interword_spaces: '1'});
     }
-    await startPitch();
     try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){}
     running = true; lastOcrSig = null; $('go').textContent = 'Остановить'; $('go').classList.add('on'); status('ok', 'Слушаю экран');
     loop();
@@ -392,12 +404,7 @@ bindRange('rate','rate', v => '×' + v.toFixed(2));
 bindRange('thr','thr', v => String(v));
 $('zoom').oninput = applyZoom;
 $('voiceM').onchange = e => { S.voiceM = e.target.value; save(); };
-$('voiceF').onchange = e => { S.voiceF = e.target.value; save(); };
-function paintSeg(){ [...$('genderMode').children].forEach(b => b.classList.toggle('on', b.dataset.v === S.gender)); }
-$('genderMode').onclick = e => { const v = e.target.dataset?.v; if (!v) return; S.gender = v; save(); paintSeg(); if (running){ v === 'auto' ? startPitch() : stopPitch(); } };
-paintSeg();
-$('testM').onclick = () => { loadVoices(); speechSynthesis.cancel(); speechSynthesis.speak(utter('Так звучит мужской голос.', 'm')); };
-$('testF').onclick = () => { loadVoices(); speechSynthesis.cancel(); speechSynthesis.speak(utter('Так звучит женский голос.', 'f')); };
+$('testM').onclick = () => { loadVoices(); speechSynthesis.cancel(); speechSynthesis.speak(utter('Так звучит голос, которым я буду читать субтитры.', 'm')); };
 $('resetZone').onclick = () => { S.zone = Object.assign({}, defaults.zone); save(); drawOverlay(); lastOcrSig = null; };
 loadVoices();
 window.__gta = {S, stop, start};
