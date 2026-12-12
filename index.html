@@ -274,8 +274,19 @@ function grab(){
   const gw = 160, gh = 16, cells = new Float32Array(gw*gh);
   // белые буквы: яркие и без цвета; рядом должна быть тёмная обводка, тень или подложка (так отсекаем белое небо и стены)
   const bright = new Uint8Array(N), dark = new Uint8Array(N), tmp = new Uint8Array(N), R = 4;
+  const lum = new Float32Array(N), hist = new Uint32Array(256);
+  for (let k = 0, i = 0; k < N; k++, i += 4){ const L = .299*d[i] + .587*d[i+1] + .114*d[i+2]; lum[k] = L; hist[L|0]++; }
+  let acc = 0, med = 0; for (; med < 256; med++){ acc += hist[med]; if (acc >= N/2) break; }
+  if (med > 165){ // светлый фон, тёмные буквы (экран компьютера, книга): просто тёмное
+    const cut = Math.min(med - 70, thr - 40);
+    for (let k = 0, i = 0; k < N; k++, i += 4){ const t = lum[k] < cut; d[i] = d[i+1] = d[i+2] = t ? 0 : 255;
+      if (t){ on++; const y = (k / W) | 0, x = k - y*W; cells[Math.floor(y*gh/H)*gw + Math.floor(x*gw/W)]++; } }
+    wctx.putImageData(img,0,0);
+    const per0 = N/(gw*gh), sig0 = new Float32Array(gw*gh); for (let k = 0; k < sig0.length; k++) sig0[k] = Math.min(1, cells[k]/per0);
+    return {canvas: work, ratio: on/N, sig: sig0};
+  }
   for (let k = 0, i = 0; k < N; k++, i += 4){
-    const r0 = d[i], g0 = d[i+1], b0 = d[i+2], L = .299*r0 + .587*g0 + .114*b0;
+    const r0 = d[i], g0 = d[i+1], b0 = d[i+2], L = lum[k];
     bright[k] = L >= thr && Math.max(r0,g0,b0) - Math.min(r0,g0,b0) < 70 ? 1 : 0;
     dark[k] = L < thr - 60 ? 1 : 0;
   }
