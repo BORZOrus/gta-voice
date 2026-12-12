@@ -184,8 +184,8 @@ let yaFails = 0, yaUrl = null;
 async function yaAudio(text){
   const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 3000);
   try{
-    const r = await fetch(YA, {method:'POST', signal: ctl.signal, headers:{'Content-Type':'application/json','X-Pass': S.pass || ''},
-      body: JSON.stringify({text, voice: S.yaVoice, speed: Math.min(1.6, S.rate)})});
+    const r = await fetch(YA, {method:'POST', signal: ctl.signal, headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({text, voice: S.yaVoice, speed: Math.min(1.6, S.rate), pass: S.pass || ''})});
     if (r.status === 401) throw new Error('pass');
     if (!r.ok) throw new Error('http ' + r.status);
     return URL.createObjectURL(await r.blob());
