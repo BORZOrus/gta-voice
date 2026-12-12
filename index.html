@@ -63,6 +63,8 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:12px
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--face);box-shadow:var(--up),0 0 0 2px color-mix(in srgb,var(--accent) 45%,transparent);cursor:pointer}
 input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;border:0;background:#3b3c41;box-shadow:var(--up);cursor:pointer}
 select{width:100%;min-height:40px;border:0;border-radius:999px;padding:0 14px;background:var(--flat);color:var(--txt);box-shadow:var(--well);font:inherit;outline:none;-webkit-appearance:none;appearance:none}
+.inp{width:100%;min-height:40px;border:0;border-radius:999px;padding:0 16px;background:var(--flat);color:var(--txt);box-shadow:var(--well);font:inherit;outline:none}
+.inp:focus{box-shadow:var(--well),inset 0 0 0 2px color-mix(in srgb,var(--accent) 42%,transparent)}
 .seg{display:flex;padding:4px;gap:4px;border-radius:999px;box-shadow:var(--well)}
 .seg button{flex:1;min-height:34px;padding:0 10px;border:0;border-radius:999px;background:none;color:var(--mut);font-weight:600;cursor:pointer;white-space:nowrap}
 .seg button.on{background:var(--face);box-shadow:var(--up);color:var(--txt)}
@@ -86,7 +88,12 @@ select{width:100%;min-height:40px;border:0;border-radius:999px;padding:0 14px;ba
   <div class="card set">
     <div class="label">Голос</div>
     <div class="f"><div><span>Скорость речи</span><b id="rateV"></b></div><input type="range" id="rate" min="0.8" max="1.8" step="0.05"></div>
-    <div class="f"><div><span>Голос</span></div><select id="voiceM"></select></div>
+    <div class="seg" id="eng"><button data-e="ya">Яндекс</button><button data-e="phone">Телефон</button></div>
+    <div class="f" id="yaVoiceBox"><div><span>Голос Яндекса</span></div><select id="yaVoice">
+      <option value="filipp">Филипп</option><option value="ermil">Ермил</option><option value="alexander">Александр</option><option value="kirill">Кирилл</option><option value="anton">Антон</option><option value="zahar">Захар</option>
+      <option value="jane">Джейн (женский)</option><option value="marina">Марина (женский)</option><option value="dasha">Даша (женский)</option></select></div>
+    <div class="f" id="passBox"><div><span>Пароль</span><b id="passV"></b></div><input class="inp" id="pass" type="password" autocomplete="off" placeholder="Слово, которое ты вставил в пульте"></div>
+    <div class="f" id="phoneBox"><div><span>Голос телефона</span></div><select id="voiceM"></select></div>
     <div class="row"><button class="btn wide" id="testM">▶ Послушать голос</button></div>
   </div>
   <div class="card set">
@@ -131,7 +138,7 @@ select{width:100%;min-height:40px;border:0;border-radius:999px;padding:0 14px;ba
 'use strict';
 const $ = id => document.getElementById(id);
 const LS = 'gtaVoice.v1';
-const defaults = {zone:{x:.08,y:.76,w:.84,h:.17}, thr:190, rate:1.2, voiceM:'', voiceF:'', gender:'m', zoom:null};
+const defaults = {zone:{x:.08,y:.76,w:.84,h:.17}, thr:190, rate:1.2, voiceM:'', voiceF:'', gender:'m', zoom:null, engine:'ya', yaVoice:'filipp', pass:''};
 const S = Object.assign({}, defaults, JSON.parse(localStorage.getItem(LS) || '{}'));
 const save = () => localStorage.setItem(LS, JSON.stringify(S));
 
@@ -170,16 +177,46 @@ function utter(text, g){
   if (v) u.voice = v;
   return u;
 }
-function speak(text, g){
+/* голос Яндекса идёт через наш посредник: ключ живёт на сервере, страница знает только пароль */
+const YA = 'https://japulvis.com/t/gta-voice/tts';
+const player = new Audio(); player.preload = 'auto';
+let yaFails = 0, yaUrl = null;
+async function yaAudio(text){
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 3000);
+  try{
+    const r = await fetch(YA, {method:'POST', signal: ctl.signal, headers:{'Content-Type':'application/json','X-Pass': S.pass || ''},
+      body: JSON.stringify({text, voice: S.yaVoice, speed: Math.min(1.6, S.rate)})});
+    if (r.status === 401) throw new Error('pass');
+    if (!r.ok) throw new Error('http ' + r.status);
+    return URL.createObjectURL(await r.blob());
+  } finally { clearTimeout(to); }
+}
+function done(){ speaking = false; if (pending){ const p = pending; pending = null; speak(p.text, p.g); } }
+function speakPhone(text, g){
+  const u = utter(text, g);
+  u.onend = u.onerror = done;
+  speechSynthesis.speak(u);
+}
+async function speak(text, g){
   if (speaking){ pending = {text, g}; return; }   // ждёт только самая свежая фраза
   speaking = true; speakStarted = performance.now();
-  const u = utter(text, g);
-  u.onend = u.onerror = () => { speaking = false; if (pending){ const p = pending; pending = null; speak(p.text, p.g); } };
-  speechSynthesis.speak(u);
   window.__spoken && window.__spoken.push({t: performance.now(), text, g});
+  if (S.engine !== 'ya' || yaFails >= 3){ speakPhone(text, g); return; }
+  try{
+    const url = await yaAudio(text);
+    if (yaUrl) URL.revokeObjectURL(yaUrl); yaUrl = url;
+    player.src = url; player.onended = player.onerror = done;
+    await player.play(); yaFails = 0; if (running) status('ok', 'Слушаю экран');
+    window.__yaOk = (window.__yaOk || 0) + 1;
+  }catch(e){
+    log('ya', e.message);
+    if (e.message === 'pass'){ yaFails = 3; status('err', 'Неверный пароль голоса'); }
+    else { yaFails++; if (yaFails >= 3) status('err', 'Яндекс молчит: голос телефона'); }
+    speakPhone(text, g);   // фраза не теряется: читает телефон
+  }
 }
 setInterval(() => { // страховка: на некоторых телефонах onend не приходит
-  if (speaking && !speechSynthesis.speaking && performance.now() - speakStarted > 600){ speaking = false; if (pending){ const p = pending; pending = null; speak(p.text, p.g); } }
+  if (speaking && !speechSynthesis.speaking && player.paused && performance.now() - speakStarted > 4000){ speaking = false; if (pending){ const p = pending; pending = null; speak(p.text, p.g); } }
 }, 250);
 
 /* ---------- высота голоса по микрофону ---------- */
@@ -374,6 +411,7 @@ async function start(){
   $('go').disabled = true; status('wait', 'Запускаю…');
   try{
     speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); loadVoices(); // разблокировать голос нажатием
+    player.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='; player.play().catch(()=>{}); yaFails = 0;
     if (!stream) await startCamera();
     if (!worker){
       status('wait', 'Гружу распознавание…');
@@ -390,7 +428,7 @@ async function start(){
   $('go').disabled = false;
 }
 function stop(){
-  running = false; clearTimeout(timer); speechSynthesis.cancel(); speaking = false; pending = null; stopPitch();
+  running = false; clearTimeout(timer); speechSynthesis.cancel(); player.pause(); speaking = false; pending = null; stopPitch();
   if (wakeLock){ wakeLock.release().catch(()=>{}); wakeLock = null; }
   $('go').textContent = 'Начать'; $('go').classList.remove('on'); status('', 'Пауза');
 }
@@ -404,7 +442,17 @@ bindRange('rate','rate', v => '×' + v.toFixed(2));
 bindRange('thr','thr', v => String(v));
 $('zoom').oninput = applyZoom;
 $('voiceM').onchange = e => { S.voiceM = e.target.value; save(); };
-$('testM').onclick = () => { loadVoices(); speechSynthesis.cancel(); speechSynthesis.speak(utter('Так звучит голос, которым я буду читать субтитры.', 'm')); };
+function showEngine(){
+  document.querySelectorAll('#eng button').forEach(b => b.classList.toggle('on', b.dataset.e === S.engine));
+  const ya = S.engine === 'ya';
+  $('yaVoiceBox').hidden = !ya; $('passBox').hidden = !ya; $('phoneBox').hidden = ya;
+  $('passV').textContent = S.pass ? 'сохранён' : 'нужен';
+}
+$('eng').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.engine = b.dataset.e; yaFails = 0; save(); showEngine(); };
+$('yaVoice').value = S.yaVoice; $('yaVoice').onchange = e => { S.yaVoice = e.target.value; save(); };
+$('pass').value = S.pass; $('pass').oninput = e => { S.pass = e.target.value.trim(); yaFails = 0; save(); showEngine(); };
+showEngine();
+$('testM').onclick = () => { loadVoices(); speechSynthesis.cancel(); player.pause(); speaking = false; pending = null; yaFails = 0; speak('Так звучит голос, которым я буду читать субтитры.', 'm'); };
 $('resetZone').onclick = () => { S.zone = Object.assign({}, defaults.zone); save(); drawOverlay(); lastOcrSig = null; };
 loadVoices();
 window.__gta = {S, stop, start};
