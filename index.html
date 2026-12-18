@@ -146,7 +146,7 @@ select{width:100%;min-height:40px;border:0;border-radius:999px;padding:0 14px;ba
     </div>
     </div>
     <div id="micBox" hidden>
-      <div class="hint" style="margin-top:0">Телефон слушает английскую речь из телевизора, переводит и говорит по-русски в наушник. Положи его ближе к динамику. Без наушника не включай: он услышит сам себя.</div>
+      <div class="hint" style="margin-top:0">Телефон слушает английскую речь из телевизора, Soniox переводит на лету, голос говорит по-русски в наушник. Положи телефон ближе к динамику. В настройках звука игры сделай музыку тише, а диалоги громче.</div>
       <div class="enlive" id="enLive">Здесь будет английский, который он слышит.</div>
       <div class="seencap"><span>Слышит</span><span id="micMs"></span></div>
     </div>
@@ -450,43 +450,83 @@ async function aiStep(){
   }finally{ clearTimeout(to); busy = false; }
 }
 
-/* ---------- английский на слух: микрофон → английский текст → перевод → русский голос ---------- */
-let rec = null, micDenied = false;
-async function toRu(en){
-  const u = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&q=' + encodeURIComponent(en);
-  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 3000);
-  try{ const j = await (await fetch(u, {signal: ctl.signal})).json(); return (j[0] || []).map(x => x[0]).join('').trim(); }
-  finally{ clearTimeout(to); }
-}
-async function heardEn(en){
-  en = en.trim(); if (en.split(/\s+/).length < 2 && en.length < 6) return;   // одиночные звуки и «uh» не переводим
-  const t0 = performance.now();
+/* ---------- английский на слух: Soniox слушает и переводит одним потоком, русский читает голос Яндекса ---------- */
+/* постоянный ключ Soniox живёт на сервере; страница по паролю получает временный на одно подключение */
+const SONIOX_KEY = YA + '?soniox=1';
+const WORKLET = "class P extends AudioWorkletProcessor{constructor(){super();this.b=new Int16Array(1600);this.n=0}process(i){const c=i[0]&&i[0][0];if(c){for(let k=0;k<c.length;k++){const s=Math.max(-1,Math.min(1,c[k]));this.b[this.n++]=s<0?s*32768:s*32767;if(this.n===this.b.length){this.port.postMessage(this.b.buffer.slice(0));this.n=0}}}return true}}registerProcessor('pcm',P)";
+let ws = null, sMic = null, sCtx = null, micOn = false, micDenied = false, ruBuf = '', enFinal = '', flushT = null, reconnT = null, sonFails = 0;
+async function sonioxKey(){
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 5000);
   try{
-    const ru = await toRu(en); if (!ru) return;
-    $('micMs').textContent = 'перевод за ' + Math.round(performance.now() - t0) + ' мс';
-    log('mic', JSON.stringify(en), '→', JSON.stringify(ru));
-    speak(ru, 'm');
-    $('line').className = 'line'; $('line').innerHTML = ''; $('line').append(ru);
-    const s = document.createElement('small'); s.className = 'en'; s.textContent = en; $('line').append(s);
-  }catch(e){ log('tr', e.message); status('err', 'Перевод не ответил'); }
+    const r = await fetch(SONIOX_KEY, {method:'POST', signal: ctl.signal, headers:{'Content-Type':'application/json'}, body: JSON.stringify({pass: S.pass || ''})});
+    if (r.status === 401) throw new Error('pass');
+    if (!r.ok) throw new Error('key ' + r.status);
+    return (await r.json()).api_key;
+  } finally { clearTimeout(to); }
 }
-function startMic(){
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR){ status('err', 'Нужен Chrome на Android'); return false; }
-  micDenied = false; rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
-  rec.onresult = e => {
-    let live = '';
-    for (let i = e.resultIndex; i < e.results.length; i++){
-      const r = e.results[i], tx = r[0].transcript;
-      if (r.isFinal) heardEn(tx); else live += tx;
-    }
-    $('enLive').style.color = 'var(--txt)'; $('enLive').textContent = live || $('enLive').textContent;
+function retry(){ if (!micOn) return; sonFails++; status('wait', 'Переподключаюсь…'); clearTimeout(reconnT); reconnT = setTimeout(connect, Math.min(8000, 600 * sonFails)); }
+async function connect(){
+  if (!micOn) return;
+  let key;
+  try{ key = await sonioxKey(); }
+  catch(e){ log('soniox key', e.message); if (e.message === 'pass'){ status('err', 'Неверный пароль: ⚙ → Пароль'); return; } retry(); return; }
+  if (!micOn) return;
+  const me = ws = new WebSocket('wss://stt-rt.soniox.com/transcribe-websocket', ['soniox-api-key', key]);
+  me.onopen = () => {
+    me.send(JSON.stringify({model: 'stt-rt-v6', audio_format: 'pcm_s16le', sample_rate: sCtx.sampleRate, num_channels: 1,
+      language_hints: ['en'], enable_endpoint_detection: true, max_endpoint_delay_ms: 800,
+      translation: {type: 'one_way', target_language: 'ru'}}));
+    $('micMs').textContent = 'Soniox на связи';
   };
-  rec.onerror = e => { log('mic err', e.error); if (e.error === 'not-allowed' || e.error === 'service-not-allowed'){ micDenied = true; status('err', 'Разреши микрофон'); } };
-  rec.onend = () => { if (running && S.src === 'mic' && !micDenied) setTimeout(() => { try{ rec && rec.start(); }catch(e){} }, 120); };   // Android сам гасит слушание после паузы: включаем снова
-  rec.start(); return true;
+  me.onmessage = e => { if (ws === me) onSoniox(JSON.parse(e.data)); };
+  me.onclose = () => { if (ws === me){ ws = null; $('micMs').textContent = ''; retry(); } };
+  me.onerror = () => {};
 }
-function stopMic(){ if (rec){ const r = rec; rec = null; try{ r.onend = null; r.abort(); }catch(e){} } }
+function onSoniox(m){
+  if (m.error_code){ log('soniox', m.error_code, m.error_message); status('err', 'Soniox: ошибка ' + m.error_code); return; }
+  if (sonFails){ sonFails = 0; status('ok', 'Слушаю английский'); }
+  let enLive = '', ruLive = '';
+  for (const t of m.tokens || []){
+    if (t.text === '<end>'){ flushSoon(350); continue; }
+    if (t.text.startsWith('<')) continue;
+    if (t.translation_status === 'translation'){ if (t.is_final){ ruBuf += t.text; flushSoon(900); } else ruLive += t.text; }
+    else if (t.is_final) enFinal += t.text; else enLive += t.text;
+  }
+  enFinal = enFinal.slice(-240);
+  const en = (enFinal + enLive).trim();
+  if (en){ $('enLive').style.color = 'var(--txt)'; $('enLive').textContent = en.length > 160 ? '…' + en.slice(-160) : en; }
+  if (/[.!?…]["»)]?\s*$/.test(ruBuf)) flush();   // фраза закончилась: говорим сразу, не ждём паузы
+  window.__ruLive = ruLive;
+}
+function flushSoon(ms){ clearTimeout(flushT); flushT = setTimeout(flush, ms); }
+function flush(){
+  clearTimeout(flushT);
+  const ru = ruBuf.replace(/\s+/g, ' ').trim(); ruBuf = '';
+  if (!ru || !/[а-яё]/i.test(ru)) return;
+  log('ru', JSON.stringify(ru));
+  speak(ru, 'm');
+  $('line').className = 'line'; $('line').innerHTML = ''; $('line').append(ru);
+}
+async function startMic(){
+  micDenied = false;
+  try{ sMic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: false, autoGainControl: true, channelCount: 1}}); }
+  catch(e){ log('mic', e.message); micDenied = true; status('err', 'Разреши микрофон'); return false; }
+  try{ sCtx = new AudioContext({sampleRate: 16000}); }catch(e){ sCtx = new AudioContext(); }
+  await sCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: 'text/javascript'})));
+  const src = sCtx.createMediaStreamSource(sMic), node = new AudioWorkletNode(sCtx, 'pcm'), mute = sCtx.createGain();
+  mute.gain.value = 0;   // в динамик не выводим: узел просто должен быть в цепочке, чтобы работал
+  node.port.onmessage = e => { if (ws && ws.readyState === 1) ws.send(e.data); };
+  src.connect(node); node.connect(mute); mute.connect(sCtx.destination);
+  micOn = true; sonFails = 0; ruBuf = ''; enFinal = '';
+  connect();
+  return true;
+}
+function stopMic(){
+  micOn = false; clearTimeout(reconnT); clearTimeout(flushT); ruBuf = '';
+  if (ws){ const w = ws; ws = null; try{ if (w.readyState === 1) w.send(''); w.close(); }catch(e){} }
+  if (sMic) sMic.getTracks().forEach(t => t.stop()); sMic = null;
+  if (sCtx) sCtx.close().catch(()=>{}); sCtx = null;
+}
 
 /* ---------- основной цикл ---------- */
 async function loop(){
@@ -532,7 +572,7 @@ async function start(){
     speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); loadVoices(); // разблокировать голос нажатием
     player.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='; player.play().catch(()=>{}); yaFails = 0;
     if (S.src === 'mic'){
-      if (startMic()){ try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){} running = true; $('go').textContent = 'Остановить'; $('go').classList.add('on'); status('ok', 'Слушаю английский'); }
+      if (await startMic()){ try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){} running = true; $('go').textContent = 'Остановить'; $('go').classList.add('on'); status('ok', 'Слушаю английский'); }
       $('go').disabled = false; return;
     }
     if (!stream) await startCamera();
